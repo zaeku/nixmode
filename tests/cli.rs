@@ -82,12 +82,35 @@ fn exec_reports_errors_on_stderr() {
 #[test]
 fn unknown_arguments_print_usage() {
     let home = TempDir::new("usage");
-    for args in [&[][..], &["help"], &["exec", "extra"]] {
+    for args in [&[][..], &["--bogus"], &["exec", "extra"]] {
         let out = nixmode(args, "", &home.0, None);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(
             String::from_utf8(out.stderr).unwrap().starts_with("usage:"),
             "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn help_and_version_exit_zero_on_stdout() {
+    let home = TempDir::new("help");
+    for args in [&["--help"][..], &["-h"], &["help"]] {
+        let out = nixmode(args, "", &home.0, None);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.contains("nixmode types") && text.contains("nixmode exec"),
+            "{args:?}"
+        );
+    }
+    for args in [&["--version"][..], &["-V"]] {
+        let out = nixmode(args, "", &home.0, None);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(
+            text.trim(),
+            format!("nixmode {}", env!("CARGO_PKG_VERSION"))
         );
     }
 }
@@ -111,4 +134,32 @@ fn cache_falls_back_to_xdg_cache_home_when_unset_or_empty() {
         assert!(home.0.join("xdg/nixmode/cache.db").is_file(), "{dir:?}");
         std::fs::remove_dir_all(home.0.join("xdg")).unwrap();
     }
+}
+
+#[test]
+#[ignore]
+fn wrong_search_auth_names_the_override() {
+    let home = TempDir::new("auth");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nixmode"))
+        .arg("exec")
+        .env("NIXMODE_CACHE_DIR", &home.0)
+        .env("NIXMODE_SEARCH_AUTH", "nobody:wrong")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"return nix.channels()")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("401") && err.contains("NIXMODE_SEARCH_AUTH"),
+        "{err}"
+    );
 }

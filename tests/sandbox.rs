@@ -95,3 +95,28 @@ fn types_declares_the_api() {
         assert!(nixmode::TYPES.contains(name), "{name}");
     }
 }
+
+#[test]
+fn unknown_api_name_lists_the_known_ones() {
+    let err = run("return nix.search('x')").unwrap_err();
+    assert!(
+        err.starts_with(
+            "nix.search does not exist; nix has: channels, channel, packages, options, versions"
+        ),
+        "{err}"
+    );
+    let err = run("return nix.packages.find('x')").unwrap_err();
+    assert!(err.contains("nix.packages has: search, get"), "{err}");
+    assert!(err.contains("nixmode types"), "{err}");
+}
+
+#[test]
+fn optional_probes_do_not_throw() {
+    assert_eq!(
+        run(
+            "return [typeof nix.then, 'versions' in nix, JSON.stringify(Object.keys(nix.options))]"
+        )
+        .unwrap(),
+        r#"["undefined",true,"[\"search\",\"get\"]"]"#
+    );
+}

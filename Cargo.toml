@@ -2,8 +2,11 @@
 name = "nixmode"
 version = "0.1.0"
 edition = "2024"
+description = "Code Mode for Nix: query current nixpkgs data with a short JavaScript program"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
+base64 = "0.23"
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 scraper = "0.29.0"

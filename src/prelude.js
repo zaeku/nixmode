@@ -169,5 +169,21 @@ const nix = (() => {
     });
   }
 
-  return Object.freeze({ channels, channel, packages, options, versions });
+  // An unknown name throws with the names that exist, so a guessed call
+  // corrects itself in one step.
+  const guard = (path, obj) =>
+    new Proxy(Object.freeze(obj), {
+      get(target, key) {
+        if (typeof key === "symbol" || key in target || key === "then" || key === "toJSON") return target[key];
+        const known = Object.keys(target).join(", ");
+        throw new TypeError(`${path}.${key} does not exist; ${path} has: ${known}. Run \`nixmode types\` for the API.`);
+      },
+    });
+  return guard("nix", {
+    channels,
+    channel,
+    packages: guard("nix.packages", packages),
+    options: guard("nix.options", options),
+    versions,
+  });
 })();

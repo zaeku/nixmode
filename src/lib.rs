@@ -19,8 +19,24 @@ const ALLOWED_HOSTS: &[&str] = &[
     "nix-community.github.io",
     "nix-darwin.github.io",
 ];
-/// Public credentials that search.nixos.org's own frontend ships.
-const NIXOS_SEARCH_AUTH: &str = "Basic YVdWU0FMWHBadjpYOGdQSG56TDUyd0ZFZWt1eHNmUTljU2g=";
+/// Public credentials that search.nixos.org's own frontend ships, as `user:password`.
+const NIXOS_SEARCH_CREDENTIALS: &str = "aWVSALXpZv:X8gPHnzL52wFEekuxsfQ9cSh";
+
+/// The `authorization` header for search.nixos.org: `$NIXMODE_SEARCH_AUTH` if set, else the frontend's.
+fn search_auth() -> String {
+    let creds = std::env::var("NIXMODE_SEARCH_AUTH")
+        .ok()
+        .filter(|v| !v.is_empty());
+    basic_auth(creds.as_deref().unwrap_or(NIXOS_SEARCH_CREDENTIALS))
+}
+
+fn basic_auth(user_password: &str) -> String {
+    use base64::Engine;
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(user_password)
+    )
+}
 
 pub struct Limits {
     pub memory_bytes: usize,
@@ -58,14 +74,14 @@ fn http(
         "GET" => {
             let mut req = agent.get(url).header("accept", "application/json");
             if host == "search.nixos.org" {
-                req = req.header("authorization", NIXOS_SEARCH_AUTH);
+                req = req.header("authorization", search_auth());
             }
             req.call()
         }
         "POST" => {
             let mut req = agent.post(url).header("content-type", "application/json");
             if host == "search.nixos.org" {
-                req = req.header("authorization", NIXOS_SEARCH_AUTH);
+                req = req.header("authorization", search_auth());
             }
             req.send(body.unwrap_or_default())
         }
@@ -78,6 +94,10 @@ fn http(
             .map(Some)
             .map_err(|e| format!("{url}: {e}")),
         Err(ureq::Error::StatusCode(404)) => Ok(None),
+        Err(ureq::Error::StatusCode(401)) if host == "search.nixos.org" => Err(format!(
+            "{method} {url}: 401 Unauthorized. search.nixos.org may have changed the \
+             credentials its frontend uses; set NIXMODE_SEARCH_AUTH=user:password to override them."
+        )),
         Err(e) => Err(format!("{method} {url}: {e}")),
     }
 }
@@ -228,5 +248,13 @@ mod tests {
         assert!(err("GET", "https://search.nixos.org.evil.com/").contains("host not allowed"));
         assert!(err("GET", "http://search.nixos.org/").contains("only https"));
         assert!(err("DELETE", "https://search.nixos.org/backend").contains("method not allowed"));
+    }
+
+    #[test]
+    fn default_search_auth_is_the_frontend_header() {
+        assert_eq!(
+            basic_auth(NIXOS_SEARCH_CREDENTIALS),
+            "Basic YVdWU0FMWHBadjpYOGdQSG56TDUyd0ZFZWt1eHNmUTljU2g="
+        );
     }
 }

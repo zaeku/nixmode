@@ -41,6 +41,7 @@
           meta = {
             description = "Code Mode for Nix";
             mainProgram = "nixmode";
+            license = with pkgs.lib.licenses; [ mit asl20 ];
           };
         };
       });

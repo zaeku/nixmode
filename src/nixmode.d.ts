@@ -32,8 +32,11 @@ interface Package {
 
 interface Option {
   name: string;
+  /** The option's type as the manual prints it, e.g. "null or boolean". */
   type: string | null;
+  /** Nix expression as text, e.g. "false" or "[ ]"; not a JSON value. */
   default: string | null;
+  /** Nix expression as text. */
   example: string | null;
   /** Description with HTML removed. */
   description: string;
