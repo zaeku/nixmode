@@ -44,17 +44,18 @@ nix profile install github:zaeku/nixmode
 With Cargo:
 
 ```sh
-cargo install --git https://github.com/zaeku/nixmode
-```
+cargo install nixmode
 ```
 
 ## Agent skill
 
 `skill/nixmode/SKILL.md` is an agent skill that tells an agent when to use
-`nixmode` and how. For Claude Code, copy the directory into a skills folder:
+`nixmode` and how. For Claude Code, put it in a skills folder:
 
 ```sh
-cp -r skill/nixmode ~/.claude/skills/
+mkdir -p ~/.claude/skills/nixmode
+curl -fsSL -o ~/.claude/skills/nixmode/SKILL.md \
+  https://raw.githubusercontent.com/zaeku/nixmode/main/skill/nixmode/SKILL.md
 ```
 
 ## Cache
