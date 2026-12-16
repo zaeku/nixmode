@@ -10,7 +10,10 @@ fn run(code: &str) -> Result<String, String> {
 
 #[test]
 fn returns_value_as_json() {
-    assert_eq!(run("return {a: [1, 'x', null]}").unwrap(), r#"{"a":[1,"x",null]}"#);
+    assert_eq!(
+        run("return {a: [1, 'x', null]}").unwrap(),
+        r#"{"a":[1,"x",null]}"#
+    );
 }
 
 #[test]
@@ -30,7 +33,10 @@ fn exposes_only_nix() {
         "return [typeof fetch, typeof require, typeof process, typeof std, typeof os, typeof __http, typeof nix]",
     )
     .unwrap();
-    assert_eq!(out, r#"["undefined","undefined","undefined","undefined","undefined","undefined","object"]"#);
+    assert_eq!(
+        out,
+        r#"["undefined","undefined","undefined","undefined","undefined","undefined","object"]"#
+    );
 }
 
 #[test]
@@ -53,20 +59,33 @@ fn rejected_promise_is_reported() {
 #[test]
 fn syntax_error_is_reported() {
     let err = run("return {").unwrap_err();
-    assert!(err.to_lowercase().contains("syntax") || err.contains("expecting"), "{err}");
+    assert!(
+        err.to_lowercase().contains("syntax") || err.contains("expecting"),
+        "{err}"
+    );
 }
 
 #[test]
 fn time_limit_stops_infinite_loop() {
-    let limits = Limits { time: Duration::from_millis(200), ..Limits::default() };
+    let limits = Limits {
+        time: Duration::from_millis(200),
+        ..Limits::default()
+    };
     let err = exec("while (true) {}", &limits).unwrap_err();
     assert!(err.contains("time limit"), "{err}");
 }
 
 #[test]
 fn memory_limit_stops_allocation() {
-    let limits = Limits { memory_bytes: 16 << 20, ..Limits::default() };
-    let err = exec("const a = []; while (true) a.push('x'.repeat(1024));", &limits).unwrap_err();
+    let limits = Limits {
+        memory_bytes: 16 << 20,
+        ..Limits::default()
+    };
+    let err = exec(
+        "const a = []; while (true) a.push('x'.repeat(1024));",
+        &limits,
+    )
+    .unwrap_err();
     assert!(err.to_lowercase().contains("memory"), "{err}");
 }
 

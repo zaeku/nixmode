@@ -5,7 +5,12 @@ const USAGE: &str = "usage: nixmode types | nixmode exec  (program on stdin)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         ["types"] => {
             print!("{}", nixmode::TYPES);
             ExitCode::SUCCESS
@@ -16,7 +21,10 @@ fn main() -> ExitCode {
                 eprintln!("nixmode: reading stdin: {e}");
                 return ExitCode::FAILURE;
             }
-            let limits = nixmode::Limits { cache: nixmode::Cache::from_env(), ..Default::default() };
+            let limits = nixmode::Limits {
+                cache: nixmode::Cache::from_env(),
+                ..Default::default()
+            };
             match nixmode::exec(&code, &limits) {
                 Ok(json) => {
                     println!("{json}");

@@ -13,8 +13,12 @@ pub const TYPES: &str = include_str!("nixmode.d.ts");
 const PRELUDE: &str = include_str!("prelude.js");
 
 /// Hosts the sandbox may reach, all read-only APIs.
-const ALLOWED_HOSTS: &[&str] =
-    &["search.nixos.org", "search.devbox.sh", "nix-community.github.io", "nix-darwin.github.io"];
+const ALLOWED_HOSTS: &[&str] = &[
+    "search.nixos.org",
+    "search.devbox.sh",
+    "nix-community.github.io",
+    "nix-darwin.github.io",
+];
 /// Public credentials that search.nixos.org's own frontend ships.
 const NIXOS_SEARCH_AUTH: &str = "Basic YVdWU0FMWHBadjpYOGdQSG56TDUyd0ZFZWt1eHNmUTljU2g=";
 
@@ -27,7 +31,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { memory_bytes: 256 << 20, time: Duration::from_secs(60), cache: None }
+        Limits {
+            memory_bytes: 256 << 20,
+            time: Duration::from_secs(60),
+            cache: None,
+        }
     }
 }
 
@@ -36,7 +44,12 @@ fn host_of(url: &str) -> Option<&str> {
     rest.split(['/', '?', '#']).next()
 }
 
-fn http(agent: &ureq::Agent, method: &str, url: &str, body: Option<String>) -> Result<Option<String>, String> {
+fn http(
+    agent: &ureq::Agent,
+    method: &str,
+    url: &str,
+    body: Option<String>,
+) -> Result<Option<String>, String> {
     let host = host_of(url).ok_or_else(|| format!("only https URLs are allowed: {url}"))?;
     if !ALLOWED_HOSTS.contains(&host) {
         return Err(format!("host not allowed: {host}"));
@@ -59,7 +72,11 @@ fn http(agent: &ureq::Agent, method: &str, url: &str, body: Option<String>) -> R
         _ => return Err(format!("method not allowed: {method}")),
     };
     match result {
-        Ok(mut resp) => resp.body_mut().read_to_string().map(Some).map_err(|e| format!("{url}: {e}")),
+        Ok(mut resp) => resp
+            .body_mut()
+            .read_to_string()
+            .map(Some)
+            .map_err(|e| format!("{url}: {e}")),
         Err(ureq::Error::StatusCode(404)) => Ok(None),
         Err(e) => Err(format!("{method} {url}: {e}")),
     }
@@ -74,9 +91,12 @@ fn exception_text<'js>(ctx: &Ctx<'js>, err: rquickjs::CaughtError<'js>) -> Strin
                 _ => msg,
             }
         }
-        rquickjs::CaughtError::Value(v) => {
-            ctx.json_stringify(v).ok().flatten().and_then(|s| s.to_string().ok()).unwrap_or_else(|| "thrown value".into())
-        }
+        rquickjs::CaughtError::Value(v) => ctx
+            .json_stringify(v)
+            .ok()
+            .flatten()
+            .and_then(|s| s.to_string().ok())
+            .unwrap_or_else(|| "thrown value".into()),
         rquickjs::CaughtError::Error(e) => e.to_string(),
     }
 }
@@ -99,16 +119,27 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
     );
 
     let out = ctx.with(|ctx| -> Result<String, String> {
-        let store = Rc::new(limits.cache.as_ref().and_then(Cache::open).unwrap_or_else(Store::memory));
+        let store = Rc::new(
+            limits
+                .cache
+                .as_ref()
+                .and_then(Cache::open)
+                .unwrap_or_else(Store::memory),
+        );
         let (s, a) = (store.clone(), agent.clone());
         let http_fn = Function::new(
             ctx.clone(),
-            move |ctx: Ctx, method: String, url: String, body: Opt<String>| -> rquickjs::Result<Option<String>> {
+            move |ctx: Ctx,
+                  method: String,
+                  url: String,
+                  body: Opt<String>|
+                  -> rquickjs::Result<Option<String>> {
                 let key = format!("{method} {url}\n{}", body.0.as_deref().unwrap_or(""));
                 if let Some(hit) = s.get(&key) {
                     return Ok(Some(hit));
                 }
-                let resp = http(&a, &method, &url, body.0).map_err(|m| Exception::throw_message(&ctx, &m))?;
+                let resp = http(&a, &method, &url, body.0)
+                    .map_err(|m| Exception::throw_message(&ctx, &m))?;
                 if let Some(text) = &resp {
                     s.put(&key, text);
                 }
@@ -119,7 +150,12 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
         // __options(source, "get" | "search", nameOrQuery, limit) -> JSON
         let options_fn = Function::new(
             ctx.clone(),
-            move |ctx: Ctx, source: String, op: String, arg: String, limit: Opt<i64>| -> rquickjs::Result<String> {
+            move |ctx: Ctx,
+                  source: String,
+                  op: String,
+                  arg: String,
+                  limit: Opt<i64>|
+                  -> rquickjs::Result<String> {
                 let run = || -> Result<serde_json::Value, String> {
                     // The manual is fetched without the HTTP cache: the parsed index replaces it.
                     store.ensure_options(&source, |url| http(&agent, "GET", url, None))?;
@@ -128,15 +164,29 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
                         _ => store.option_search(&source, &arg, limit.0.unwrap_or(20)),
                     }
                 };
-                run().map(|v| v.to_string()).map_err(|m| Exception::throw_message(&ctx, &m))
+                run()
+                    .map(|v| v.to_string())
+                    .map_err(|m| Exception::throw_message(&ctx, &m))
             },
         )
         .map_err(|e| e.to_string())?;
-        ctx.globals().set("__options", options_fn).map_err(|e| e.to_string())?;
-        ctx.globals().set("__http", http_fn).map_err(|e| e.to_string())?;
-        ctx.eval::<(), _>(PRELUDE).catch(&ctx).map_err(|e| format!("prelude: {}", exception_text(&ctx, e)))?;
-        let promise: Promise = ctx.eval(wrapped).catch(&ctx).map_err(|e| exception_text(&ctx, e))?;
-        let json: Option<String> = promise.finish().catch(&ctx).map_err(|e| exception_text(&ctx, e))?;
+        ctx.globals()
+            .set("__options", options_fn)
+            .map_err(|e| e.to_string())?;
+        ctx.globals()
+            .set("__http", http_fn)
+            .map_err(|e| e.to_string())?;
+        ctx.eval::<(), _>(PRELUDE)
+            .catch(&ctx)
+            .map_err(|e| format!("prelude: {}", exception_text(&ctx, e)))?;
+        let promise: Promise = ctx
+            .eval(wrapped)
+            .catch(&ctx)
+            .map_err(|e| exception_text(&ctx, e))?;
+        let json: Option<String> = promise
+            .finish()
+            .catch(&ctx)
+            .map_err(|e| exception_text(&ctx, e))?;
         // JSON.stringify yields undefined for a function or a symbol.
         Ok(json.unwrap_or_else(|| "null".into()))
     });
@@ -145,7 +195,10 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
     }
     // At the limit QuickJS cannot allocate its out-of-memory error and throws null instead.
     if out.as_ref().is_err_and(|e| e == "null") {
-        return Err(format!("uncaught null: the memory limit of {} MiB was most likely exceeded", limits.memory_bytes >> 20));
+        return Err(format!(
+            "uncaught null: the memory limit of {} MiB was most likely exceeded",
+            limits.memory_bytes >> 20
+        ));
     }
     out
 }
@@ -156,8 +209,14 @@ mod tests {
 
     #[test]
     fn host_of_parses_https_only() {
-        assert_eq!(host_of("https://search.nixos.org/backend/x"), Some("search.nixos.org"));
-        assert_eq!(host_of("https://search.devbox.sh?x=1"), Some("search.devbox.sh"));
+        assert_eq!(
+            host_of("https://search.nixos.org/backend/x"),
+            Some("search.nixos.org")
+        );
+        assert_eq!(
+            host_of("https://search.devbox.sh?x=1"),
+            Some("search.devbox.sh")
+        );
         assert_eq!(host_of("http://search.nixos.org/"), None);
     }
 

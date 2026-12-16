@@ -34,7 +34,10 @@ fn stable_is_the_newest_release() {
 #[ignore]
 fn unknown_channel_lists_known_ones() {
     let err = exec("return nix.channel('9.99')", &Limits::default()).unwrap_err();
-    assert!(err.contains("unknown channel") && err.contains("unstable"), "{err}");
+    assert!(
+        err.contains("unknown channel") && err.contains("unstable"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -44,7 +47,10 @@ fn package_get_exact_attr() {
     assert_eq!(v["attr"], "ripgrep");
     assert_eq!(v["mainProgram"], "rg");
     assert!(!v["version"].as_str().unwrap().is_empty());
-    assert_eq!(run("return nix.packages.get('no-such-package-xyz')"), Value::Null);
+    assert_eq!(
+        run("return nix.packages.get('no-such-package-xyz')"),
+        Value::Null
+    );
 }
 
 #[test]
@@ -57,7 +63,9 @@ fn package_search_ranks_exact_name_first() {
 #[test]
 #[ignore]
 fn package_search_takes_dotted_attr_paths() {
-    let v = run("return nix.packages.search('python313Packages.matplotlib', {limit: 3}).map(p => p.attr)");
+    let v = run(
+        "return nix.packages.search('python313Packages.matplotlib', {limit: 3}).map(p => p.attr)",
+    );
     assert_eq!(v[0], "python313Packages.matplotlib");
     let v = run("return nix.packages.search('kdePackages.qt6ct', {limit: 3}).map(p => p.attr)");
     assert_eq!(v[0], "kdePackages.qt6ct");
@@ -80,8 +88,14 @@ fn package_search_finds_by_program() {
 #[test]
 #[ignore]
 fn search_limit_is_clamped() {
-    assert_eq!(run("return nix.packages.search('python', {limit: 1000}).length"), 100);
-    assert_eq!(run("return nix.packages.search('python', {limit: 0}).length"), 1);
+    assert_eq!(
+        run("return nix.packages.search('python', {limit: 1000}).length"),
+        100
+    );
+    assert_eq!(
+        run("return nix.packages.search('python', {limit: 0}).length"),
+        1
+    );
 }
 
 #[test]
@@ -105,7 +119,10 @@ fn option_get_strips_html() {
 #[ignore]
 fn option_search_ranks_namespace_first() {
     let v = run("return nix.options.search('services.openssh', {limit: 5}).map(o => o.name)");
-    assert!(v[0].as_str().unwrap().starts_with("services.openssh"), "{v}");
+    assert!(
+        v[0].as_str().unwrap().starts_with("services.openssh"),
+        "{v}"
+    );
 }
 
 #[test]
@@ -116,8 +133,18 @@ fn versions_carry_commits() {
     assert!(list.len() > 5, "{v}");
     let first = &list[0];
     assert_eq!(first["commit"].as_str().unwrap().len(), 40);
-    assert!(first["attrPaths"].as_array().unwrap().iter().any(|a| a == "python3"), "{first}");
-    assert_eq!(run("return nix.versions('no-such-package-xyz')"), serde_json::json!([]));
+    assert!(
+        first["attrPaths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "python3"),
+        "{first}"
+    );
+    assert_eq!(
+        run("return nix.versions('no-such-package-xyz')"),
+        serde_json::json!([])
+    );
 }
 
 #[test]
@@ -132,9 +159,23 @@ fn nixos_option_names_its_module() {
 fn home_manager_options_are_indexed() {
     let v = run("return nix.options.get('programs.git.enable', {source: 'home-manager'})");
     assert_eq!(v["type"], "boolean");
-    assert!(v["declaredBy"].as_str().unwrap().starts_with("home-manager/"), "{v}");
-    let v = run("return nix.options.search('programs.git', {source: 'home-manager', limit: 5}).map(o => o.name)");
-    assert!(v.as_array().unwrap().iter().all(|n| n.as_str().unwrap().starts_with("programs.git.")), "{v}");
+    assert!(
+        v["declaredBy"]
+            .as_str()
+            .unwrap()
+            .starts_with("home-manager/"),
+        "{v}"
+    );
+    let v = run(
+        "return nix.options.search('programs.git', {source: 'home-manager', limit: 5}).map(o => o.name)",
+    );
+    assert!(
+        v.as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n.as_str().unwrap().starts_with("programs.git.")),
+        "{v}"
+    );
 }
 
 #[test]
@@ -142,13 +183,22 @@ fn home_manager_options_are_indexed() {
 fn darwin_options_are_indexed() {
     let v = run("return nix.options.get('system.defaults.dock.autohide', {source: 'darwin'})");
     assert!(v["type"].as_str().unwrap().contains("boolean"), "{v}");
-    let v = run("return nix.options.search('dock autohide', {source: 'darwin', limit: 3}).map(o => o.name)");
+    let v = run(
+        "return nix.options.search('dock autohide', {source: 'darwin', limit: 3}).map(o => o.name)",
+    );
     assert_eq!(v[0], "system.defaults.dock.autohide");
 }
 
 #[test]
 #[ignore]
 fn unknown_option_source_is_rejected() {
-    let err = exec("return nix.options.search('x', {source: 'nixvim'})", &Limits::default()).unwrap_err();
-    assert!(err.contains("unknown option source") && err.contains("home-manager"), "{err}");
+    let err = exec(
+        "return nix.options.search('x', {source: 'nixvim'})",
+        &Limits::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("unknown option source") && err.contains("home-manager"),
+        "{err}"
+    );
 }

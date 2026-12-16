@@ -9,3 +9,8 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 scraper = "0.29.0"
 serde_json = "1.0.157"
 ureq = "3.6.0"
+
+# Optimize dependencies in dev builds: html5ever, SQLite and QuickJS are
+# several times slower unoptimized. The crate itself stays fast to compile.
+[profile.dev.package."*"]
+opt-level = 2

@@ -27,7 +27,11 @@ pub fn parse(html: &str) -> Vec<DocOption> {
     doc.select(&anchors)
         .filter_map(|anchor| {
             let mut text = String::new();
-            match anchor.ancestors().filter_map(ElementRef::wrap).find(|e| e.value().name() == "dt") {
+            match anchor
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .find(|e| e.value().name() == "dt")
+            {
                 Some(dt) => {
                     push_text(dt, &mut text);
                     text.push('\n');
@@ -37,7 +41,10 @@ pub fn parse(html: &str) -> Vec<DocOption> {
                 None => {
                     push_text(anchor, &mut text);
                     text.push('\n');
-                    let body = anchor.next_siblings().filter_map(ElementRef::wrap).take_while(|e| !ends_entry(e));
+                    let body = anchor
+                        .next_siblings()
+                        .filter_map(ElementRef::wrap)
+                        .take_while(|e| !ends_entry(e));
                     for e in body {
                         text.push('\n');
                         push_text(e, &mut text);
@@ -53,12 +60,16 @@ pub fn parse(html: &str) -> Vec<DocOption> {
 
 /// A sibling that starts the next entry or section in the mdBook layout.
 fn ends_entry(e: &ElementRef) -> bool {
-    matches!(e.value().name(), "h1" | "h2" | "h3") || e.value().id().is_some_and(|id| id.starts_with("opt-"))
+    matches!(e.value().name(), "h1" | "h2" | "h3")
+        || e.value().id().is_some_and(|id| id.starts_with("opt-"))
 }
 
 fn parse_one(text: &str) -> Option<DocOption> {
     let mut lines = text.lines().map(str::trim).skip_while(|l| l.is_empty());
-    let mut opt = DocOption { name: lines.next()?.to_string(), ..Default::default() };
+    let mut opt = DocOption {
+        name: lines.next()?.to_string(),
+        ..Default::default()
+    };
     let mut field = String::new();
     let mut current: Option<&str> = None;
     let store = |label: Option<&str>, value: &mut String, opt: &mut DocOption| {
@@ -70,11 +81,18 @@ fn parse_one(text: &str) -> Option<DocOption> {
             Some("Default:") => opt.default = Some(v),
             Some("Example:") => opt.example = Some(v),
             // Only the first declaration: the rest of the segment can hold page chrome.
-            Some(_) => opt.declared = v.lines().next().map(|l| l.trim_matches(['<', '>']).to_string()),
+            Some(_) => {
+                opt.declared = v
+                    .lines()
+                    .next()
+                    .map(|l| l.trim_matches(['<', '>']).to_string())
+            }
         }
     };
     for line in lines {
-        let label = ["Type:", "Default:", "Example:", "Declared by:"].into_iter().find(|l| line.starts_with(l));
+        let label = ["Type:", "Default:", "Example:", "Declared by:"]
+            .into_iter()
+            .find(|l| line.starts_with(l));
         if let Some(l) = label {
             store(current, &mut field, &mut opt);
             current = Some(l);
@@ -98,7 +116,18 @@ fn push_text(e: ElementRef, out: &mut String) {
             Node::Element(el) => {
                 let block = matches!(
                     el.name(),
-                    "p" | "br" | "li" | "pre" | "dd" | "dt" | "tr" | "div" | "ul" | "ol" | "dl" | "h2" | "table"
+                    "p" | "br"
+                        | "li"
+                        | "pre"
+                        | "dd"
+                        | "dt"
+                        | "tr"
+                        | "div"
+                        | "ul"
+                        | "ol"
+                        | "dl"
+                        | "h2"
+                        | "table"
                 );
                 if block {
                     out.push('\n');
@@ -199,7 +228,10 @@ null or boolean</p>
                 declared: Some("home-manager/modules/services/mpd.nix".into()),
             }
         );
-        assert_eq!(opts[1].description, "Extra arguments, such as --verbose & more.");
+        assert_eq!(
+            opts[1].description,
+            "Extra arguments, such as --verbose & more."
+        );
         assert_eq!(opts[1].example.as_deref(), Some("[ \"--verbose\" ]"));
         assert!(!opts[1].description.contains("next page"));
     }
@@ -212,8 +244,14 @@ null or boolean</p>
         assert_eq!(o.name, "services.openssh.enable");
         assert_eq!(o.r#type.as_deref(), Some("null or boolean"));
         assert_eq!(o.default.as_deref(), Some("null"));
-        assert_eq!(o.description, "Whether to enable Apple’s built-in OpenSSH server.\n\nThe default is null.");
-        assert_eq!(o.declared.as_deref(), Some("nix-darwin/modules/services/openssh.nix"));
+        assert_eq!(
+            o.description,
+            "Whether to enable Apple’s built-in OpenSSH server.\n\nThe default is null."
+        );
+        assert_eq!(
+            o.declared.as_deref(),
+            Some("nix-darwin/modules/services/openssh.nix")
+        );
     }
 
     #[test]
@@ -232,9 +270,19 @@ null or boolean</p>
         let opts = parse(html);
         assert_eq!(opts.len(), 2);
         assert_eq!(opts[0].name, "x.kind");
-        assert_eq!(opts[0].r#type.as_deref(), Some("one of \u{201c}Background\u{201d}"));
-        assert_eq!(opts[0].declared.as_deref(), Some("nix-darwin/modules/x.nix"));
-        assert!(opts[0].description.contains("Background\n\nRuns later."), "{:?}", opts[0].description);
+        assert_eq!(
+            opts[0].r#type.as_deref(),
+            Some("one of \u{201c}Background\u{201d}")
+        );
+        assert_eq!(
+            opts[0].declared.as_deref(),
+            Some("nix-darwin/modules/x.nix")
+        );
+        assert!(
+            opts[0].description.contains("Background\n\nRuns later."),
+            "{:?}",
+            opts[0].description
+        );
         assert_eq!(opts[1].description, "Next.");
     }
 }
