@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "Code Mode for Nix: query current nixpkgs data with a short JavaScript program"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/zaeku/nixmode"
+readme = "README.md"
+keywords = ["nix", "nixos", "nixpkgs", "agent", "code-mode"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["/src/**", "/tests/**", "/skill/nixmode/SKILL.md", "/README.md", "/LICENSE-*"]
 
 [dependencies]
 base64 = "0.23"
