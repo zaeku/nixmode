@@ -16,7 +16,8 @@ fn main() -> ExitCode {
                 eprintln!("nixmode: reading stdin: {e}");
                 return ExitCode::FAILURE;
             }
-            match nixmode::exec(&code, &nixmode::Limits::default()) {
+            let limits = nixmode::Limits { cache: nixmode::Cache::from_env(), ..Default::default() };
+            match nixmode::exec(&code, &limits) {
                 Ok(json) => {
                     println!("{json}");
                     ExitCode::SUCCESS

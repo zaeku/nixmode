@@ -1,4 +1,5 @@
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Promise, Runtime, prelude::Opt};
 
@@ -13,11 +14,79 @@ const NIXOS_SEARCH_AUTH: &str = "Basic YVdWU0FMWHBadjpYOGdQSG56TDUyd0ZFZWt1eHNmU
 pub struct Limits {
     pub memory_bytes: usize,
     pub time: Duration,
+    /// Response cache; `None` sends every request.
+    pub cache: Option<Cache>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { memory_bytes: 256 << 20, time: Duration::from_secs(60) }
+        Limits { memory_bytes: 256 << 20, time: Duration::from_secs(60), cache: None }
+    }
+}
+
+/// Where HTTP responses are kept: one SQLite database, rows fresh for `ttl`.
+/// Cache failures fall through to the network.
+#[derive(Clone)]
+pub struct Cache {
+    pub path: PathBuf,
+    pub ttl: Duration,
+}
+
+impl Cache {
+    /// `cache.db` in `$NIXMODE_CACHE_DIR`, else `$XDG_CACHE_HOME/nixmode`, else `~/.cache/nixmode`; TTL one hour.
+    pub fn from_env() -> Option<Cache> {
+        let env = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let dir = env("NIXMODE_CACHE_DIR")
+            .or_else(|| env("XDG_CACHE_HOME").map(|d| d.join("nixmode")))
+            .or_else(|| env("HOME").map(|d| d.join(".cache/nixmode")))?;
+        Some(Cache { path: dir.join("cache.db"), ttl: Duration::from_secs(3600) })
+    }
+
+    /// Opens the database and drops expired rows.
+    fn open(&self) -> Option<Store> {
+        let open = || -> rusqlite::Result<Store> {
+            if let Some(dir) = self.path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let conn = rusqlite::Connection::open(&self.path)?;
+            conn.busy_timeout(Duration::from_secs(5))?;
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS http (key TEXT PRIMARY KEY, body TEXT NOT NULL, stored_ms INTEGER NOT NULL);",
+            )?;
+            let store = Store { conn, ttl_ms: self.ttl.as_millis() as i64 };
+            store.conn.execute("DELETE FROM http WHERE stored_ms < ?1", [now_ms() - store.ttl_ms])?;
+            Ok(store)
+        };
+        open().ok()
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+struct Store {
+    conn: rusqlite::Connection,
+    ttl_ms: i64,
+}
+
+impl Store {
+    fn get(&self, key: &str) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT body FROM http WHERE key = ?1 AND stored_ms >= ?2",
+                rusqlite::params![key, now_ms() - self.ttl_ms],
+                |row| row.get(0),
+            )
+            .ok()
+    }
+
+    fn put(&self, key: &str, body: &str) {
+        let _ = self.conn.execute(
+            "INSERT OR REPLACE INTO http (key, body, stored_ms) VALUES (?1, ?2, ?3)",
+            rusqlite::params![key, body, now_ms()],
+        );
     }
 }
 
@@ -89,8 +158,17 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
     );
 
     let out = ctx.with(|ctx| -> Result<String, String> {
-        let host = Function::new(ctx.clone(), move |ctx: Ctx, method: String, url: String, body: Opt<String>| {
-            http(&agent, &method, &url, body.0).map_err(|m| Exception::throw_message(&ctx, &m))
+        let cache = limits.cache.as_ref().and_then(Cache::open);
+        let host = Function::new(ctx.clone(), move |ctx: Ctx, method: String, url: String, body: Opt<String>| -> rquickjs::Result<Option<String>> {
+            let key = format!("{method} {url}\n{}", body.0.as_deref().unwrap_or(""));
+            if let Some(hit) = cache.as_ref().and_then(|c| c.get(&key)) {
+                return Ok(Some(hit));
+            }
+            let resp = http(&agent, &method, &url, body.0).map_err(|m| Exception::throw_message(&ctx, &m))?;
+            if let (Some(c), Some(text)) = (&cache, &resp) {
+                c.put(&key, text);
+            }
+            Ok(resp)
         })
         .map_err(|e| e.to_string())?;
         ctx.globals().set("__http", host).map_err(|e| e.to_string())?;
@@ -115,6 +193,23 @@ mod tests {
         assert_eq!(host_of("https://search.nixos.org/backend/x"), Some("search.nixos.org"));
         assert_eq!(host_of("https://search.devbox.sh?x=1"), Some("search.devbox.sh"));
         assert_eq!(host_of("http://search.nixos.org/"), None);
+    }
+
+    #[test]
+    fn cache_round_trip_and_expiry() {
+        let dir = std::env::temp_dir().join(format!("nixmode-test-{}", std::process::id()));
+        let cache = Cache { path: dir.join("cache.db"), ttl: Duration::from_secs(60) };
+        let store = cache.open().unwrap();
+        assert_eq!(store.get("GET a"), None);
+        store.put("GET a", "{\"x\":1}");
+        assert_eq!(store.get("GET a").as_deref(), Some("{\"x\":1}"));
+        assert_eq!(store.get("GET b"), None);
+        std::thread::sleep(Duration::from_millis(10));
+        let expired = Cache { ttl: Duration::ZERO, ..cache }.open().unwrap();
+        assert_eq!(expired.get("GET a"), None);
+        let rows: i64 = expired.conn.query_row("SELECT count(*) FROM http", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "open drops expired rows");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
