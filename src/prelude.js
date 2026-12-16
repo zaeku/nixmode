@@ -1,9 +1,12 @@
 // Implements the API in nixmode.d.ts on top of the host function
-// __http(method, url, body?) -> string | null (null on HTTP 404).
+// __http(method, url, body?) -> string | null (null on HTTP 404), and
+// __options(source, "get" | "search", arg, limit?) -> JSON over the indexed manuals.
 "use strict";
 const nix = (() => {
   const http = globalThis.__http;
+  const indexed = globalThis.__options;
   delete globalThis.__http;
+  delete globalThis.__options;
 
   const ES = "https://search.nixos.org/backend";
   const es = (path, body) => JSON.parse(http("POST", `${ES}/${path}`, JSON.stringify(body)));
@@ -71,7 +74,7 @@ const nix = (() => {
     default: stripHtml(s.option_default) ?? null,
     example: stripHtml(s.option_example) ?? null,
     description: stripHtml(s.option_description) ?? "",
-    source: s.option_source ?? null,
+    declaredBy: s.option_source ?? null,
   });
 
   function search(type, query, opts, should, convert) {
@@ -120,7 +123,7 @@ const nix = (() => {
     get: (attr, opts) => get("package", "package_attr_name", attr, opts, toPackage),
   };
 
-  const options = {
+  const nixosOptions = {
     search: (query, opts) =>
       search(
         "option",
@@ -135,6 +138,20 @@ const nix = (() => {
         toOption,
       ),
     get: (name, opts) => get("option", "option_name", name, opts, toOption),
+  };
+
+  const options = {
+    search(query, opts) {
+      const source = opts?.source ?? "nixos";
+      if (source === "nixos") return nixosOptions.search(query, opts);
+      if (!String(query).trim()) throw new Error("query must not be empty");
+      return JSON.parse(indexed(source, "search", String(query), clampLimit(opts?.limit)));
+    },
+    get(name, opts) {
+      const source = opts?.source ?? "nixos";
+      if (source === "nixos") return nixosOptions.get(name, opts);
+      return JSON.parse(indexed(source, "get", String(name)));
+    },
   };
 
   function versions(pname) {

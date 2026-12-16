@@ -37,8 +37,8 @@ interface Option {
   example: string | null;
   /** Description with HTML removed. */
   description: string;
-  /** Module file in nixpkgs that declares the option. */
-  source: string | null;
+  /** Module file that declares the option, e.g. "nixos/modules/services/networking/ssh/sshd.nix". */
+  declaredBy: string | null;
 }
 
 interface Version {
@@ -50,6 +50,9 @@ interface Version {
   /** ISO 8601 date of that commit. */
   date: string;
 }
+
+/** Where options come from. "nixos" follows the chosen channel; the others follow their manual's latest build. */
+type OptionSource = "nixos" | "home-manager" | "darwin";
 
 interface SearchOptions {
   channel?: ChannelName; // default "unstable"
@@ -69,11 +72,12 @@ declare const nix: {
     get(attr: string, opts?: { channel?: ChannelName }): Package | null;
   };
 
-  /** NixOS module options. */
+  /** Module options of NixOS (default), Home Manager or nix-darwin. */
   options: {
-    search(query: string, opts?: SearchOptions): Option[];
+    /** Ranked: exact name, name prefix, name substring, then description. */
+    search(query: string, opts?: SearchOptions & { source?: OptionSource }): Option[];
     /** Exact option name, e.g. "services.openssh.enable". Null when absent. */
-    get(name: string, opts?: { channel?: ChannelName }): Option | null;
+    get(name: string, opts?: { source?: OptionSource; channel?: ChannelName }): Option | null;
   };
 
   /** Version history from NixHub, newest first. Empty when the package is unknown. */

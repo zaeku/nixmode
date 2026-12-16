@@ -119,3 +119,36 @@ fn versions_carry_commits() {
     assert!(first["attrPaths"].as_array().unwrap().iter().any(|a| a == "python3"), "{first}");
     assert_eq!(run("return nix.versions('no-such-package-xyz')"), serde_json::json!([]));
 }
+
+#[test]
+#[ignore]
+fn nixos_option_names_its_module() {
+    let v = run("return nix.options.get('services.openssh.enable').declaredBy");
+    assert!(v.as_str().unwrap().ends_with("sshd.nix"), "{v}");
+}
+
+#[test]
+#[ignore]
+fn home_manager_options_are_indexed() {
+    let v = run("return nix.options.get('programs.git.enable', {source: 'home-manager'})");
+    assert_eq!(v["type"], "boolean");
+    assert!(v["declaredBy"].as_str().unwrap().starts_with("home-manager/"), "{v}");
+    let v = run("return nix.options.search('programs.git', {source: 'home-manager', limit: 5}).map(o => o.name)");
+    assert!(v.as_array().unwrap().iter().all(|n| n.as_str().unwrap().starts_with("programs.git.")), "{v}");
+}
+
+#[test]
+#[ignore]
+fn darwin_options_are_indexed() {
+    let v = run("return nix.options.get('system.defaults.dock.autohide', {source: 'darwin'})");
+    assert!(v["type"].as_str().unwrap().contains("boolean"), "{v}");
+    let v = run("return nix.options.search('dock autohide', {source: 'darwin', limit: 3}).map(o => o.name)");
+    assert_eq!(v[0], "system.defaults.dock.autohide");
+}
+
+#[test]
+#[ignore]
+fn unknown_option_source_is_rejected() {
+    let err = exec("return nix.options.search('x', {source: 'nixvim'})", &Limits::default()).unwrap_err();
+    assert!(err.contains("unknown option source") && err.contains("home-manager"), "{err}");
+}
