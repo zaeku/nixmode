@@ -13,7 +13,6 @@ installation cannot give on its own:
 - the version history of a package and the nixpkgs commit that shipped each
   version (NixHub)
 - NixOS, Home Manager and nix-darwin options
-- NixOS wiki and nix.dev documentation
 
 One program can chain several lookups and filter the results, so the agent
 gets back only the few lines it needs, in one call.
