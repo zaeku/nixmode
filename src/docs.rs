@@ -255,6 +255,15 @@ null or boolean</p>
     }
 
     #[test]
+    fn empty_label_leaves_the_field_unset() {
+        let html = r##"<h2 id="opt-a.b">a.b</h2><p>Desc.</p><p><em>Type:</em> boolean</p><p><em>Example:</em></p><p><em>Declared by:</em></p><ul><li>&lt;m/a.nix&gt;</li></ul>"##;
+        let o = &parse(html)[0];
+        assert_eq!(o.example, None);
+        assert_eq!(o.r#type.as_deref(), Some("boolean"));
+        assert_eq!(o.declared.as_deref(), Some("m/a.nix"));
+    }
+
+    #[test]
     fn duplicate_names_keep_the_first() {
         let html = format!("{MDBOOK}{MDBOOK}");
         assert_eq!(parse(&html).len(), 2);
