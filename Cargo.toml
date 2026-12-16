@@ -1,0 +1,9 @@
+[package]
+name = "nixmode"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rquickjs = "0.15.0"
+serde_json = "1.0.157"
+ureq = "3.6.0"

@@ -1,0 +1,129 @@
+use std::time::{Duration, Instant};
+
+use rquickjs::{CatchResultExt, Context, Ctx, Exception, Function, Promise, Runtime, prelude::Opt};
+
+pub const TYPES: &str = include_str!("nixmode.d.ts");
+const PRELUDE: &str = include_str!("prelude.js");
+
+/// Hosts the sandbox may reach, all read-only APIs.
+const ALLOWED_HOSTS: &[&str] = &["search.nixos.org", "search.devbox.sh"];
+/// Public credentials that search.nixos.org's own frontend ships.
+const NIXOS_SEARCH_AUTH: &str = "Basic YVdWU0FMWHBadjpYOGdQSG56TDUyd0ZFZWt1eHNmUTljU2g=";
+
+pub struct Limits {
+    pub memory_bytes: usize,
+    pub time: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { memory_bytes: 256 << 20, time: Duration::from_secs(60) }
+    }
+}
+
+fn host_of(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    rest.split(['/', '?', '#']).next()
+}
+
+fn http(agent: &ureq::Agent, method: &str, url: &str, body: Option<String>) -> Result<Option<String>, String> {
+    let host = host_of(url).ok_or_else(|| format!("only https URLs are allowed: {url}"))?;
+    if !ALLOWED_HOSTS.contains(&host) {
+        return Err(format!("host not allowed: {host}"));
+    }
+    let result = match method {
+        "GET" => {
+            let mut req = agent.get(url).header("accept", "application/json");
+            if host == "search.nixos.org" {
+                req = req.header("authorization", NIXOS_SEARCH_AUTH);
+            }
+            req.call()
+        }
+        "POST" => {
+            let mut req = agent.post(url).header("content-type", "application/json");
+            if host == "search.nixos.org" {
+                req = req.header("authorization", NIXOS_SEARCH_AUTH);
+            }
+            req.send(body.unwrap_or_default())
+        }
+        _ => return Err(format!("method not allowed: {method}")),
+    };
+    match result {
+        Ok(mut resp) => resp.body_mut().read_to_string().map(Some).map_err(|e| format!("{url}: {e}")),
+        Err(ureq::Error::StatusCode(404)) => Ok(None),
+        Err(e) => Err(format!("{method} {url}: {e}")),
+    }
+}
+
+fn exception_text<'js>(ctx: &Ctx<'js>, err: rquickjs::CaughtError<'js>) -> String {
+    match err {
+        rquickjs::CaughtError::Exception(e) => {
+            let msg = e.message().unwrap_or_default();
+            match e.stack() {
+                Some(stack) if !stack.is_empty() => format!("{msg}\n{stack}"),
+                _ => msg,
+            }
+        }
+        rquickjs::CaughtError::Value(v) => {
+            ctx.json_stringify(v).ok().flatten().and_then(|s| s.to_string().ok()).unwrap_or_else(|| "thrown value".into())
+        }
+        rquickjs::CaughtError::Error(e) => e.to_string(),
+    }
+}
+
+/// Runs `code` as the body of an async function and returns its result as JSON.
+pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
+    let rt = Runtime::new().map_err(|e| e.to_string())?;
+    rt.set_memory_limit(limits.memory_bytes);
+    let deadline = Instant::now() + limits.time;
+    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+    let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .user_agent("nixmode")
+        .build()
+        .into();
+
+    let wrapped = format!(
+        "(async () => {{ const r = await (async () => {{\n{code}\n}})(); return JSON.stringify(r === undefined ? null : r); }})()"
+    );
+
+    let out = ctx.with(|ctx| -> Result<String, String> {
+        let host = Function::new(ctx.clone(), move |ctx: Ctx, method: String, url: String, body: Opt<String>| {
+            http(&agent, &method, &url, body.0).map_err(|m| Exception::throw_message(&ctx, &m))
+        })
+        .map_err(|e| e.to_string())?;
+        ctx.globals().set("__http", host).map_err(|e| e.to_string())?;
+        ctx.eval::<(), _>(PRELUDE).catch(&ctx).map_err(|e| format!("prelude: {}", exception_text(&ctx, e)))?;
+        let promise: Promise = ctx.eval(wrapped).catch(&ctx).map_err(|e| exception_text(&ctx, e))?;
+        let json: Option<String> = promise.finish().catch(&ctx).map_err(|e| exception_text(&ctx, e))?;
+        // JSON.stringify yields undefined for a function or a symbol.
+        Ok(json.unwrap_or_else(|| "null".into()))
+    });
+    if out.is_err() && Instant::now() > deadline {
+        return Err(format!("time limit of {:?} exceeded", limits.time));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_of_parses_https_only() {
+        assert_eq!(host_of("https://search.nixos.org/backend/x"), Some("search.nixos.org"));
+        assert_eq!(host_of("https://search.devbox.sh?x=1"), Some("search.devbox.sh"));
+        assert_eq!(host_of("http://search.nixos.org/"), None);
+    }
+
+    #[test]
+    fn http_refuses_before_any_request() {
+        let agent = ureq::Agent::new_with_defaults();
+        let err = |m, u| http(&agent, m, u, None).unwrap_err();
+        assert!(err("GET", "https://example.com/").contains("host not allowed"));
+        assert!(err("GET", "https://search.nixos.org.evil.com/").contains("host not allowed"));
+        assert!(err("GET", "http://search.nixos.org/").contains("only https"));
+        assert!(err("DELETE", "https://search.nixos.org/backend").contains("method not allowed"));
+    }
+}

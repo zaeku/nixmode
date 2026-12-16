@@ -1,0 +1,81 @@
+// nixmode API. A program passed to `nixmode exec` is the body of an async
+// function: `return` a JSON-serializable value and it is printed as JSON.
+// Every call below is synchronous in the host; `await` on it is allowed.
+// There is no fetch, no file system and no environment: only `nix`.
+
+/** Channel name: "unstable", "stable" (the newest release), or a release such as "26.05". */
+type ChannelName = string;
+
+interface Channel {
+  name: string;
+  /** Elasticsearch alias on search.nixos.org that serves this channel. */
+  alias: string;
+  /** nixpkgs commit the search index was built from, if the index name carries it. */
+  commit: string | null;
+}
+
+interface Package {
+  /** Attribute path, as in `nixpkgs#<attr>`. */
+  attr: string;
+  pname: string;
+  version: string;
+  description: string | null;
+  longDescription: string | null;
+  homepage: string[];
+  license: string[];
+  programs: string[];
+  mainProgram: string | null;
+  platforms: string[];
+  /** Source position in nixpkgs, `path:line`. */
+  position: string | null;
+}
+
+interface Option {
+  name: string;
+  type: string | null;
+  default: string | null;
+  example: string | null;
+  /** Description with HTML removed. */
+  description: string;
+  /** Module file in nixpkgs that declares the option. */
+  source: string | null;
+}
+
+interface Version {
+  version: string;
+  /** nixpkgs commit that shipped this version. */
+  commit: string;
+  attrPaths: string[];
+  systems: string[];
+  /** ISO 8601 date of that commit. */
+  date: string;
+}
+
+interface SearchOptions {
+  channel?: ChannelName; // default "unstable"
+  limit?: number; // default 20, at most 100
+}
+
+declare const nix: {
+  /** Channels search.nixos.org currently serves. */
+  channels(): Channel[];
+  /** Resolve one channel name. Throws on an unknown name. */
+  channel(name?: ChannelName): Channel;
+
+  packages: {
+    /** Ranked search over attribute path, pname, programs and description. */
+    search(query: string, opts?: SearchOptions): Package[];
+    /** Exact attribute path, e.g. "python313Packages.numpy". Null when absent. */
+    get(attr: string, opts?: { channel?: ChannelName }): Package | null;
+  };
+
+  /** NixOS module options. */
+  options: {
+    search(query: string, opts?: SearchOptions): Option[];
+    /** Exact option name, e.g. "services.openssh.enable". Null when absent. */
+    get(name: string, opts?: { channel?: ChannelName }): Option | null;
+  };
+
+  /** Version history from NixHub, newest first. Empty when the package is unknown. */
+  versions(pname: string): Version[];
+};
