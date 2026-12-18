@@ -70,29 +70,34 @@ fn http(
     if !ALLOWED_HOSTS.contains(&host) {
         return Err(format!("host not allowed: {host}"));
     }
-    let result = match method {
-        "GET" => {
+    if method != "GET" && method != "POST" {
+        return Err(format!("method not allowed: {method}"));
+    }
+    let attempt = || -> Result<String, ureq::Error> {
+        let mut resp = if method == "GET" {
             let mut req = agent.get(url).header("accept", "application/json");
             if host == "search.nixos.org" {
                 req = req.header("authorization", search_auth());
             }
-            req.call()
-        }
-        "POST" => {
+            req.call()?
+        } else {
             let mut req = agent.post(url).header("content-type", "application/json");
             if host == "search.nixos.org" {
                 req = req.header("authorization", search_auth());
             }
-            req.send(body.unwrap_or_default())
+            req.send(body.clone().unwrap_or_default())?
+        };
+        resp.body_mut().read_to_string()
+    };
+    // One retry for a dropped connection or a timeout; HTTP error statuses are final.
+    let result = match attempt() {
+        Err(ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::ConnectionFailed) => {
+            attempt()
         }
-        _ => return Err(format!("method not allowed: {method}")),
+        r => r,
     };
     match result {
-        Ok(mut resp) => resp
-            .body_mut()
-            .read_to_string()
-            .map(Some)
-            .map_err(|e| format!("{url}: {e}")),
+        Ok(text) => Ok(Some(text)),
         Err(ureq::Error::StatusCode(404)) => Ok(None),
         Err(ureq::Error::StatusCode(401)) if host == "search.nixos.org" => Err(format!(
             "{method} {url}: 401 Unauthorized. search.nixos.org may have changed the \
