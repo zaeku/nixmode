@@ -1,6 +1,6 @@
 [package]
 name = "nixmode"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Code Mode for Nix: query current nixpkgs data with a short JavaScript program"
 license = "MIT OR Apache-2.0"
