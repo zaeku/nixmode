@@ -163,8 +163,16 @@ pub fn exec(code: &str, limits: &Limits) -> Result<String, String> {
                 if let Some(hit) = s.get(&key) {
                     return Ok(Some(hit));
                 }
-                let resp = http(&a, &method, &url, body.0)
-                    .map_err(|m| Exception::throw_message(&ctx, &m))?;
+                let resp = match http(&a, &method, &url, body.0) {
+                    Ok(resp) => resp,
+                    Err(m) => match s.get_stale(&key) {
+                        Some((text, stored_ms)) => {
+                            store::warn_stale(&m, stored_ms);
+                            return Ok(Some(text));
+                        }
+                        None => return Err(Exception::throw_message(&ctx, &m)),
+                    },
+                };
                 if let Some(text) = &resp {
                     s.put(&key, text);
                 }

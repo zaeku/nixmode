@@ -163,3 +163,44 @@ fn wrong_search_auth_names_the_override() {
         "{err}"
     );
 }
+
+#[test]
+#[ignore]
+fn failed_fetch_falls_back_to_an_expired_response() {
+    let home = TempDir::new("stale");
+    let run = |auth: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_nixmode"))
+            .arg("exec")
+            .env("NIXMODE_CACHE_DIR", &home.0)
+            .env("NIXMODE_SEARCH_AUTH", auth)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"return nix.channels().map(c => c.name)")
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let fresh = run("");
+    assert!(fresh.status.success(), "{fresh:?}");
+    let db = rusqlite::Connection::open(home.0.join("cache.db")).unwrap();
+    db.execute(
+        "UPDATE http SET stored_ms = stored_ms - 2 * 3600 * 1000",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let stale = run("nobody:wrong");
+    assert!(stale.status.success(), "{stale:?}");
+    assert_eq!(stale.stdout, fresh.stdout);
+    let err = String::from_utf8(stale.stderr).unwrap();
+    assert!(
+        err.contains("401") && err.contains("using cached data from 2h 0m ago"),
+        "{err}"
+    );
+}

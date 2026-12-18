@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::docs::{self, DocOption};
 
-/// Where the database lives; rows are fresh for `ttl`.
+/// Where the database lives; rows are fresh for `ttl`, and stand in for a failed fetch for seven days.
 #[derive(Clone)]
 pub struct Cache {
     pub path: PathBuf,
@@ -17,6 +17,7 @@ pub struct Cache {
 }
 
 const TTL: Duration = Duration::from_secs(3600);
+const STALE_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
 
 impl Cache {
     /// `cache.db` in `$NIXMODE_CACHE_DIR`, else `$XDG_CACHE_HOME/nixmode`, else `~/.cache/nixmode`; TTL one hour.
@@ -35,7 +36,7 @@ impl Cache {
         })
     }
 
-    /// Opens the database and drops expired rows; `None` when it cannot be opened.
+    /// Opens the database and drops rows too old to stand in for a fetch; `None` when it cannot be opened.
     pub(crate) fn open(&self) -> Option<Store> {
         let open = || -> rusqlite::Result<Store> {
             if let Some(dir) = self.path.parent() {
@@ -54,6 +55,20 @@ fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn stale_cutoff() -> i64 {
+    now_ms() - STALE_FOR.as_millis() as i64
+}
+
+/// Says on stderr that `error` was answered with data stored at `stored_ms`.
+pub(crate) fn warn_stale(error: &str, stored_ms: i64) {
+    let min = (now_ms() - stored_ms) / 60_000;
+    eprintln!(
+        "nixmode: {error}; using cached data from {}h {}m ago",
+        min / 60,
+        min % 60
+    );
 }
 
 /// Manuals indexed into the `options` table, by the source name the API uses.
@@ -91,10 +106,9 @@ impl Store {
             conn,
             ttl_ms: ttl.as_millis() as i64,
         };
-        let cutoff = store.cutoff();
         store
             .conn
-            .execute("DELETE FROM http WHERE stored_ms < ?1", [cutoff])?;
+            .execute("DELETE FROM http WHERE stored_ms < ?1", [stale_cutoff()])?;
         Ok(store)
     }
 
@@ -108,6 +122,17 @@ impl Store {
                 "SELECT body FROM http WHERE key = ?1 AND stored_ms >= ?2",
                 params![key, self.cutoff()],
                 |row| row.get(0),
+            )
+            .ok()
+    }
+
+    /// The stored body for `key` however old it is, with the time it was stored.
+    pub(crate) fn get_stale(&self, key: &str) -> Option<(String, i64)> {
+        self.conn
+            .query_row(
+                "SELECT body, stored_ms FROM http WHERE key = ?1",
+                [key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .ok()
     }
@@ -149,7 +174,16 @@ impl Store {
         if stored.is_some_and(|t| t >= self.cutoff()) {
             return Ok(());
         }
-        let html = fetch(url)?.ok_or_else(|| format!("{url}: not found"))?;
+        let html = match fetch(url).and_then(|r| r.ok_or_else(|| format!("{url}: not found"))) {
+            Ok(html) => html,
+            Err(e) => match stored {
+                Some(t) if t >= stale_cutoff() => {
+                    warn_stale(&e, t);
+                    return Ok(());
+                }
+                _ => return Err(e),
+            },
+        };
         let opts = docs::parse(&html);
         if opts.is_empty() {
             return Err(format!(
@@ -276,11 +310,26 @@ mod tests {
         .open()
         .unwrap();
         assert_eq!(expired.get("GET a"), None);
-        let rows: i64 = expired
+        assert_eq!(
+            expired.get_stale("GET a").map(|(b, _)| b).as_deref(),
+            Some("{\"x\":1}"),
+            "an expired row still stands in for a failed fetch"
+        );
+        expired
             .conn
-            .query_row("SELECT count(*) FROM http", [], |r| r.get(0))
+            .execute("UPDATE http SET stored_ms = ?1", [stale_cutoff() - 1])
             .unwrap();
-        assert_eq!(rows, 0, "open drops expired rows");
+        let reopened = Cache {
+            path: dir.join("cache.db"),
+            ttl: Duration::ZERO,
+        }
+        .open()
+        .unwrap();
+        assert_eq!(
+            reopened.get_stale("GET a"),
+            None,
+            "open drops rows older than STALE_FOR"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -67,6 +67,9 @@ first of these directories that is set:
 2. `$XDG_CACHE_HOME/nixmode`
 3. `~/.cache/nixmode`
 
+When a request fails, for example while offline, `nixmode` answers with the
+cached response if it is at most seven days old, and says so on stderr.
+
 ## Search credentials
 
 search.nixos.org requires the public credentials that its own web frontend
