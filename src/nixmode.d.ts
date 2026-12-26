@@ -71,7 +71,7 @@ declare const nix: {
   packages: {
     /** Ranked search over attribute path, pname, programs and description. */
     search(query: string, opts?: SearchOptions): Package[];
-    /** Exact attribute path, e.g. "python313Packages.numpy". Null when absent. */
+    /** Exact attribute path, e.g. "python314Packages.numpy". Null when absent. */
     get(attr: string, opts?: { channel?: ChannelName }): Package | null;
   };
 

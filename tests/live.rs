@@ -64,9 +64,9 @@ fn package_search_ranks_exact_name_first() {
 #[ignore]
 fn package_search_takes_dotted_attr_paths() {
     let v = run(
-        "return nix.packages.search('python313Packages.matplotlib', {limit: 3}).map(p => p.attr)",
+        "return nix.packages.search('python314Packages.matplotlib', {limit: 3}).map(p => p.attr)",
     );
-    assert_eq!(v[0], "python313Packages.matplotlib");
+    assert_eq!(v[0], "python314Packages.matplotlib");
     let v = run("return nix.packages.search('kdePackages.qt6ct', {limit: 3}).map(p => p.attr)");
     assert_eq!(v[0], "kdePackages.qt6ct");
 }
