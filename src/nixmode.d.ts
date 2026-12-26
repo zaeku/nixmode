@@ -71,7 +71,12 @@ declare const nix: {
   packages: {
     /** Ranked search over attribute path, pname, programs and description. */
     search(query: string, opts?: SearchOptions): Package[];
-    /** Exact attribute path, e.g. "python313Packages.numpy". Null when absent. */
+    /**
+     * Exact attribute path, e.g. "python314Packages.numpy".
+     * Null when search.nixos.org does not index it, which also happens for
+     * packages that exist in nixpkgs but sit in a set without
+     * recurseIntoAttrs (e.g. python313Packages, python3Packages).
+     */
     get(attr: string, opts?: { channel?: ChannelName }): Package | null;
   };
 

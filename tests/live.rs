@@ -63,10 +63,17 @@ fn package_search_ranks_exact_name_first() {
 #[test]
 #[ignore]
 fn package_search_takes_dotted_attr_paths() {
+    // Which python<version>Packages sets search.nixos.org indexes rotates
+    // with nixpkgs releases (recurseIntoAttrs moves), so discover a current
+    // one instead of pinning a version that will leave the index.
     let v = run(
-        "return nix.packages.search('python313Packages.matplotlib', {limit: 3}).map(p => p.attr)",
+        "const name = nix.packages.search('matplotlib', {limit: 10})\
+           .map(p => p.attr)\
+           .find(a => /^python\\d+Packages\\.matplotlib$/.test(a));\
+         return [name, nix.packages.search(name, {limit: 3})[0]?.attr]",
     );
-    assert_eq!(v[0], "python313Packages.matplotlib");
+    assert!(v[0].is_string(), "{v}");
+    assert_eq!(v[0], v[1]);
     let v = run("return nix.packages.search('kdePackages.qt6ct', {limit: 3}).map(p => p.attr)");
     assert_eq!(v[0], "kdePackages.qt6ct");
 }
