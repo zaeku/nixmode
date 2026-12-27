@@ -73,10 +73,12 @@ declare const nix: {
     search(query: string, opts?: SearchOptions): Package[];
     /**
      * Exact attribute path, e.g. "python314Packages.numpy".
-     * Null when search.nixos.org does not index it. A package can exist in
-     * nixpkgs and still be null: python3Packages is not indexed, and which
-     * python<version>Packages sets are indexed differs by channel. Search the
-     * bare name ("numpy") to find the indexed path.
+     * Null when search.nixos.org does not index that path, which does not
+     * prove that nixpkgs lacks it. Unversioned sets such as python3Packages
+     * and luaPackages are not indexed, nor are single outputs such as
+     * stdenv.cc.cc.lib, and which python<version>Packages sets are indexed
+     * differs by channel. Search the bare name ("numpy") to find the indexed
+     * path.
      */
     get(attr: string, opts?: { channel?: ChannelName }): Package | null;
   };
@@ -85,10 +87,20 @@ declare const nix: {
   options: {
     /** Ranked: exact name, name prefix, name substring, then description. */
     search(query: string, opts?: SearchOptions & { source?: OptionSource }): Option[];
-    /** Exact option name, e.g. "services.openssh.enable". Null when absent. */
+    /**
+     * Exact option name, e.g. "services.openssh.enable". Null when no option
+     * is declared under that name. Write the placeholder where the user picks
+     * a name: "users.users.<name>.shell", not "users.users.alice.shell". A
+     * freeform option such as services.openssh.settings also accepts keys that
+     * are not declared, and those are null here.
+     */
     get(name: string, opts?: { source?: OptionSource; channel?: ChannelName }): Option | null;
   };
 
-  /** Version history from NixHub, newest first. Empty when the package is unknown. */
-  versions(pname: string): Version[];
+  /**
+   * Version history from NixHub, newest first. Takes the attribute path:
+   * "ripgrep", or "python314Packages.numpy" for a package in a set. Empty when
+   * NixHub has no history under that path; "numpy" alone is empty.
+   */
+  versions(attr: string): Version[];
 };
