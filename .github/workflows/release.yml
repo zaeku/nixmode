@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Builds the binaries without publishing a release.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+          # musl links statically, so the binary also runs on NixOS.
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the musl toolchain
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup target add "$TARGET"
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: Run the binary
+        run: |
+          bin="target/$TARGET/release/nixmode"
+          version="$("$bin" --version)"
+          echo "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$version" = "nixmode ${GITHUB_REF_NAME#v}"
+          fi
+          test "$(echo 'return 1 + 1;' | "$bin" exec)" = 2
+          test "$(echo 'return nix.packages.get("ripgrep").mainProgram;' | "$bin" exec)" = '"rg"'
+      - name: Package
+        run: tar -czf "nixmode-$TARGET.tar.gz" LICENSE-* -C "target/$TARGET/release" nixmode
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nixmode-${{ matrix.target }}
+          path: nixmode-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the GitHub Release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes nixmode-*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
