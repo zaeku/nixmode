@@ -73,9 +73,10 @@ declare const nix: {
     search(query: string, opts?: SearchOptions): Package[];
     /**
      * Exact attribute path, e.g. "python314Packages.numpy".
-     * Null when search.nixos.org does not index it, which also happens for
-     * packages that exist in nixpkgs but sit in a set without
-     * recurseIntoAttrs (e.g. python313Packages, python3Packages).
+     * Null when search.nixos.org does not index it. A package can exist in
+     * nixpkgs and still be null: python3Packages is not indexed, and which
+     * python<version>Packages sets are indexed differs by channel. Search the
+     * bare name ("numpy") to find the indexed path.
      */
     get(attr: string, opts?: { channel?: ChannelName }): Package | null;
   };
