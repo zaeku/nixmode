@@ -44,8 +44,12 @@ nix profile install github:zaeku/nixmode
 With Cargo:
 
 ```sh
-cargo install nixmode
+cargo binstall nixmode   # prebuilt binary, needs cargo-binstall
+cargo install nixmode    # build from source
 ```
+
+Each [release](https://github.com/zaeku/nixmode/releases) from 0.1.2 on has
+binaries for macOS and Linux, on ARM and x86_64.
 
 ## Agent skill
 
